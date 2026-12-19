@@ -47,7 +47,7 @@ function list(){
  $('#count').innerHTML=n?'<em>'+n+'</em>':''
  $('section').innerHTML=(folder==='inbox'?['すべて','未読','添付あり','重要','要対応']:['すべて','未読','添付あり']).map((t,i)=>btn('filter:'+i,null,t,i===filter?'on':'')).join('')
  let q=$('.search input').value.trim().toLowerCase()
- visible=arrange(rows).filter(r=>(!filter||[true,r.unread,r.files.length,r.priority?.ranked,r.priority?.follow][filter])&&[r.name,r.addr,r.subject,r.body,...r.files].join(' ').toLowerCase().includes(q))
+ visible=arrange(rows).filter(r=>(!filter||[true,r.unread,r.files.length,r.priority?.ranked,r.priority?.follow][filter])&&(!q||[r.name,r.addr,r.subject,r.body,...r.files].join(' ').toLowerCase().includes(q)))
  const smart=folder==='inbox'&&prefs().smart
  let last='',html=''
  for(let r of visible){
@@ -63,33 +63,52 @@ function detail(){
  if(!r){$('article').innerHTML='<div class="empty">メールを選択してください</div>';return}
  $('article').innerHTML='<nav>'+icon('back','arrow-left','戻る','back')+(folder==='inbox'?icon('archive','archive','アーカイブ'):'')+icon('read',r.unread?'mail-open':'mail',r.unread?'既読にする':'未読にする')+star(r)+'<div class="grow"></div>'+icon('reply','reply','返信')+icon('forward','forward','転送')+'<i></i>'+icon('prev','chevron-left','前のメール')+icon('next','chevron-right','次のメール')+'</nav><div class="scroll"><div class="detail">'+toolsFor(r)+'<h2>'+esc(r.subject)+'</h2><div class="sender">'+avatar(r)+'<div class="grow"><b>'+esc(r.name)+'</b><div class="small cut">'+esc(r.addr)+'</div></div><time>'+date(r,true)+'</time></div>'+highlights(r)+'<div class="body">'+esc(r.body)+'</div>'+r.files.map((f,i)=>attachment(r,i)).join('')+'<div class="actions">'+btn('reply','reply','返信','primary outline')+btn('forward','forward','転送','outline')+'</div></div></div>'
 }
-async function load(append=false){
+async function load(append=false,refresh=false){
  let e=++epoch;reading++
  if(!append){current=null;more=false;rows=[];body.classList.remove('reading','menu');frame();list();detail();$('#list').innerHTML='<div class="empty">読み込み中…</div>'}
  try{
  if(folder==='draft')rows=drafts
  else if(!account)rows=demo.filter(r=>folder==='spam'?r.spam:!r.spam&&(folder==='all'||(folder==='sent'?r.sent:folder==='star'?r.star:!r.sent&&!r.archived)))
  else{
- let d=await api('list',{offset:rows.length});if(e!==epoch)return
+ let d=await api('list',{page:append?more:'',refresh,partial:append?null:first=>{
+  if(e!==epoch)return false
+  version='gmail';rows=first;list()
+ }});if(e!==epoch)return
  if(append&&version!==d.version)return load()
- version=d.version;more=d.more;rows=rows.concat(d.rows.filter(r=>!rows.some(x=>x.id===r.id)))
+ version=d.version;more=d.more
+ const ids=new Set(rows.map(x=>x.id))
+ rows=rows.concat(d.rows.filter(r=>!ids.has(r.id)))
+ if(folder==='inbox')api('partners').then(addresses=>{
+  if(e!==epoch)return
+  profile.contactCount=addresses.length
+  const known=new Set(addresses)
+  let changed=false
+  for(const r of rows)if(!r.partner&&known.has(r.addr.toLowerCase())){r.partner='取引先候補';changed=true}
+  if(changed)list()
+ }).catch(()=>{})
  }
  if(!account&&!append&&folder!=='draft'&&!matchMedia('(max-width:760px)').matches)current=arrange(rows)[0]
- list();detail()
- }catch(err){if(e===epoch){toast(err.message);if(!append)$('#list').innerHTML='<div class="empty">'+esc(err.message)+'</div>'}}
+ list();if((!current&&!body.classList.contains('reading'))||!account)detail()
+ }catch(err){if(e===epoch){toast(err.message);if(!append&&!rows.length)$('#list').innerHTML='<div class="empty">'+esc(err.message)+'</div>'}}
 }
 async function openRow(r){
  if(!r)return
  if(folder==='draft')return compose('draft',r)
  let e=++reading
  if(account){
- $('article').innerHTML='<div class="empty">本文を読み込み中…</div>'
- try{let d=await api('open',{id:r.id});if(e!==reading)return;Object.assign(r,d)
- if(r.unread)await api('read',{id:r.id,value:true})
- }catch(err){if(e===reading)detail();throw err}
+ body.classList.add('reading')
+ $('article').innerHTML='<nav>'+icon('back','arrow-left','戻る','back')+'</nav><div class="empty">本文を読み込み中…</div>'
+ try{
+  let d=await api('open',{id:r.id,flags:{unread:r.unread,star:r.star,name:r.name,addr:r.addr,partner:r.partner}})
+  if(e!==reading)return
+  Object.assign(r,d)
+ }catch(err){if(e===reading){body.classList.remove('reading');detail();throw err}return}
  }
- if(e!==reading)return
- r.unread=false;current=r;body.classList.add('reading');list();detail()
+ const mark=account&&r.unread
+ r.unread=false;current=r;body.classList.add('reading');detail();list()
+ if(mark)r.marking=api('read',{id:r.id,value:true}).catch(err=>{
+  if(rows.includes(r)){r.unread=true;list();if(current===r)detail();toast(err.message)}
+ })
 }
 function modal(title,content){
  dialog.innerHTML='<div class="flex"><h3 class="grow">'+title+'</h3>'+icon('close','x','閉じる')+'</div>'+content+'<p class="err" role="alert"></p>'
@@ -131,15 +150,16 @@ async function act(a){
  else r.spam=folder!=='spam'
  dialog.close();await load();toast(folder==='spam'?'受信トレイに戻しました':'迷惑メールに移動しました');break}
  case 'menu':body.classList.toggle('menu');break
- case 'back':body.classList.remove('reading');break
+ case 'back':reading++;body.classList.remove('reading');break
  case 'white':case 'dark':case 'toggle':theme(op==='toggle'?(body.classList.contains('dark')?'white':'dark'):op);$('header .mobile[title="テーマ切替"]').innerHTML=icons[body.classList.contains('dark')?'sun':'moon'];break
  case 'folder':folder=id;filter=0;return load()
- case 'refresh':return load()
+ case 'refresh':return load(false,true)
  case 'more':return load(true)
  case 'filter':filter=Number(id);list();break
  case 'open':return openRow(r)
  case 'prev':case 'next':{let idx=visible.indexOf(current)+(op==='prev'?-1:1);if(!visible[idx])return toast('これ以上メールはありません');return openRow(visible[idx])}
  case 'archive':case 'read':case 'star':{
+ if(r.marking)await r.marking
  let value=op==='read'?r.unread:op==='star'?!r.star:true
  if(account)await api(op,{id:r.id,value})
  if(op==='star')r.star=value
@@ -157,7 +177,7 @@ async function act(a){
  case 'login':case 'logout':{
  if(drafts.length&&!confirm('このタブの下書きを破棄して切り替えますか？'))return
  let d=await api(op)
- profile=d;account=d.address||'';drafts=[];dialog.close();dialog.innerHTML='';folder='inbox';filter=0;return load()}
+ profile=d;account=d.address||'';drafts=[];dialog.close();dialog.innerHTML='';folder='inbox';filter=0;load();return}
  case 'close':if(pendingSend)return cancelSend();dialog.close();break
  case 'compose':case 'reply':case 'forward':return compose(op)
  case 'attach':$('#upload').click();break

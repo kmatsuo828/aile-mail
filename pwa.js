@@ -17,7 +17,7 @@ function showInstall(){
  const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1
  const help=ios?'<p>共有ボタンから「ホーム画面に追加」を選び、「追加」をタップしてください。項目が見つからない場合はSafariで開いてください。</p>':
  (installEvent?btn('promptInstall','download','インストール','primary'):'')+'<p>Android では Chrome・Brave のメニュー（⋮）から「アプリをインストール」または「ホーム画面に追加」を選びます。</p><p>iPhone では共有ボタンから「ホーム画面に追加」を選びます。</p>'
- modal('ホーム画面に追加','<div id="installHelp"><img src="/logo.svg" width="56" alt=""><h2>Aile Mail</h2>'+help+'<small>メールの利用にはインターネット接続が必要です。</small></div>')
+ modal('ホーム画面に追加','<div id="installHelp"><img src="./logo.svg" width="56" alt=""><h2>Aile Mail</h2>'+help+'<small>メールの利用にはインターネット接続が必要です。</small></div>')
 }
 async function promptInstall(){
  const ev=installEvent

@@ -63,8 +63,10 @@ function detail(){
  if(!r){$('article').innerHTML='<div class="empty">メールを選択してください</div>';return}
  $('article').innerHTML='<nav>'+icon('back','arrow-left','戻る','back')+(folder==='inbox'?icon('archive','archive','アーカイブ'):'')+icon('read',r.unread?'mail-open':'mail',r.unread?'既読にする':'未読にする')+star(r)+'<div class="grow"></div>'+icon('reply','reply','返信')+icon('forward','forward','転送')+'<i></i>'+icon('prev','chevron-left','前のメール')+icon('next','chevron-right','次のメール')+'</nav><div class="scroll"><div class="detail">'+toolsFor(r)+'<h2>'+esc(r.subject)+'</h2><div class="sender">'+avatar(r)+'<div class="grow"><b>'+esc(r.name)+'</b><div class="small cut">'+esc(r.addr)+'</div></div><time>'+date(r,true)+'</time></div>'+highlights(r)+'<div class="body">'+esc(r.body)+'</div>'+r.files.map((f,i)=>attachment(r,i)).join('')+'<div class="actions">'+btn('reply','reply','返信','primary outline')+btn('forward','forward','転送','outline')+'</div></div></div>'
 }
+const inboxPageSize=25
+let loadingInbox=false
 async function load(append=false,refresh=false){
- let e=++epoch;reading++
+ let e=++epoch;reading++;loadingInbox=true
  if(!append){current=null;more=false;rows=[];body.classList.remove('reading','menu');frame();list();detail();$('#list').innerHTML='<div class="empty">読み込み中…</div>'}
  try{
  if(folder==='draft')rows=drafts
@@ -90,6 +92,7 @@ async function load(append=false,refresh=false){
  if(!account&&!append&&folder!=='draft'&&!matchMedia('(max-width:760px)').matches)current=arrange(rows)[0]
  list();if((!current&&!body.classList.contains('reading'))||!account)detail()
  }catch(err){if(e===epoch){toast(err.message);if(!append&&!rows.length)$('#list').innerHTML='<div class="empty">'+esc(err.message)+'</div>'}}
+ finally{if(e===epoch)loadingInbox=false}
 }
 async function openRow(r){
  if(!r)return
@@ -136,7 +139,7 @@ async function act(a){
  case 'prefs':body.classList.remove('menu');return settings()
  case 'sigSave':{
  const sig=$('#signature').value.trim()
- changePref({smart:$('#smart').checked,signature:sig===(account?profile.signature||'':demoSignature)?undefined:sig})
+ changePref({inboxOrder:$('#smart').checked?'priority':'newest',signature:sig===(account?profile.signature||'':demoSignature)?undefined:sig})
  dialog.close();list();toast('設定を保存しました');break}
  case 'sigDefault':$('#signature').value=account?profile.signature||'':demoSignature;break
  case 'unvip':changePref({vip:prefs().vip.filter((v,i)=>i!==Number(id))});b.parentElement.remove();list();detail();break
@@ -153,7 +156,7 @@ async function act(a){
  case 'back':reading++;body.classList.remove('reading');break
  case 'white':case 'dark':case 'toggle':theme(op==='toggle'?(body.classList.contains('dark')?'white':'dark'):op);$('header .mobile[title="テーマ切替"]').innerHTML=icons[body.classList.contains('dark')?'sun':'moon'];break
  case 'folder':folder=id;filter=0;return load()
- case 'refresh':return load(false,true)
+ case 'refresh':$('#list').scrollTop=0;return load(false,true)
  case 'more':return load(true)
  case 'filter':filter=Number(id);list();break
  case 'open':return openRow(r)

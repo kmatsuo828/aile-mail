@@ -1,7 +1,7 @@
 let profile={},pendingSend=null
 const demoSignature='サンプル署名'
 const prefKey=()=> 'aile-direct-prefs-v1:'+(account.toLowerCase()||'sample')
-function prefs(){return {vip:[],later:[],smart:true,...JSON.parse(localStorage.getItem(prefKey())||'{}')}}
+function prefs(){const saved=JSON.parse(localStorage.getItem(prefKey())||'{}')||{};return {vip:[],later:[],...saved,smart:saved.inboxOrder==='priority'}}
 function changePref(change){localStorage.setItem(prefKey(),JSON.stringify({...prefs(),...change}))}
 function signature(){return prefs().signature??(account?profile.signature||'':demoSignature)}
 function signedBody(quote=''){
@@ -31,6 +31,27 @@ function classify(r,options=prefs()){
  const weight=follow?100:vip?90:ranked?(hot?30:0)+(category?25:0)+(r.partner?14:0)+(r.unread?7:0)+(r.star?10:0)+(r.important?5:0):promo?-1:0
  return {label,weight,ranked:Boolean(ranked),promo,category,hot,vip,follow}
 }
+// Refresh only an idle inbox. Ignore responses after navigation or user activity.
+let checkingInbox=false
+function canCheckInbox(){
+ return !document.hidden&&account&&folder==='inbox'&&!busy&&!dialog.open&&!pendingSend&&
+  !body.classList.contains('reading')&&!body.classList.contains('menu')&&
+  !filter&&!$('.search input').value&&$('#list').scrollTop===0&&rows.length<=inboxPageSize&&!loadingInbox
+}
+async function checkInbox(){
+ if(checkingInbox||!canCheckInbox())return
+ checkingInbox=true
+ const e=epoch,view=reading,old=rows,who=account
+ try{
+  const data=await api('list',{offset:0,page:'',refresh:true})
+  if(e!==epoch||view!==reading||old!==rows||account!==who||!canCheckInbox())return
+  rows=data.rows;more=data.more;version=data.version;current=null
+  list();detail()
+ }catch(err){if(e===epoch&&account===who&&!document.hidden)toast(err.message)}
+ finally{checkingInbox=false}
+}
+document.addEventListener('visibilitychange',checkInbox)
+window.addEventListener('pageshow',event=>{if(event.persisted)checkInbox()})
 function arrange(items){
  if(folder!=='inbox')return items
  const options=prefs()
@@ -65,7 +86,7 @@ function toggleFlag(r,kind){
 }
 function settings(){
  modal('優先表示と署名','<p class="small">'+(account?'最近の送信先候補 '+Number(profile.contactCount||0)+' 件 ・ ':'サンプル表示中 ・ ')+'設定はこのブラウザとアカウントに保存します。</p>'+
- '<label><input type="checkbox" id="smart" '+(prefs().smart?'checked':'')+'> 受信トレイで重要なメールを上に表示</label>'+
+ '<label><input type="checkbox" id="smart" '+(prefs().smart?'checked':'')+'> 重要なメールを上に表示（オフで新着順）</label>'+
  '<p class="small">要対応・VIP、見積や注文、直近25通で複数回送った相手、スター、Gmailの重要マークを参考にします。優先表示は送信元の本人確認ではありません。</p>'+
  '<b>自動署名</b><textarea id="signature" aria-label="自動署名">'+esc(signature())+'</textarea><p class="small">新規・返信・転送に挿入します。空欄で無効になります。</p>'+
  '<div class="flex">'+btn('sigDefault','refresh-cw','標準に戻す')+'<div class="grow"></div>'+btn('sigSave','check','保存','primary')+'</div>'+

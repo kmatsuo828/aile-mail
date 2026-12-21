@@ -152,10 +152,33 @@ function list(){
  }
  $('#list').innerHTML=(html||'<div class="empty">該当するメールはありません</div>')+(more?btn('more','chevron-down','さらに読み込む'):'')
 }
+function mailAnchor(label,href){
+ if(!/^https?:\/\/[^\s<>"\\]+$/i.test(href))return esc(label)
+ try{
+  const url=new URL(href)
+  if(!url.hostname||url.username||url.password)return esc(label)
+  return '<a class="mailLink" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" href="'+esc(url.href)+'">'+esc(label)+'</a>'
+ }catch{return esc(label)}
+}
+function autoLinks(value){
+ const re=/\bhttps?:\/\/[^\s<>"'「」『』【】、。！？（）]+/gi
+ let result='',start=0
+ for(const m of value.matchAll(re)){
+  let href=m[0].replace(/[.,;:!?]+$/,'')
+  if(href.endsWith(')')&&!href.includes('('))href=href.slice(0,-1)
+  result+=esc(value.slice(start,m.index))+mailAnchor(href,href)
+  start=m.index+href.length
+ }
+ return result+esc(value.slice(start))
+}
+function renderMail(r){
+ if(!r.linkParts)return autoLinks(r.body)
+ return r.linkParts.map(p=>p.href===undefined?autoLinks(p.label):mailAnchor(p.label,p.href)).join('').replace(/\n{3,}/g,'\n\n').trim()
+}
 function detail(){
  let r=current
  if(!r){$('article').innerHTML='<div class="empty">メールを選択してください</div>';return}
- $('article').innerHTML='<nav>'+icon('back','arrow-left','戻る','back')+(folder==='inbox'?icon('archive','archive','アーカイブ'):'')+icon('read',r.unread?'mail-open':'mail',r.unread?'既読にする':'未読にする')+star(r)+'<div class="grow"></div>'+icon('reply','reply','返信')+icon('forward','forward','転送')+'<i></i>'+icon('prev','chevron-left','前のメール')+icon('next','chevron-right','次のメール')+'</nav><div class="scroll"><div class="detail">'+toolsFor(r)+jobTools(r)+'<h2>'+esc(r.subject)+'</h2><div class="sender">'+avatar(r)+'<div class="grow"><b>'+esc(r.name)+'</b><div class="small cut">'+esc(r.addr)+'</div></div><time>'+date(r,true)+'</time></div>'+highlights(r)+'<div class="body">'+esc(r.body)+'</div>'+r.files.map((f,i)=>attachment(r,i)).join('')+'<div class="actions">'+btn('reply','reply','返信','primary outline')+btn('forward','forward','転送','outline')+'</div></div></div>'
+ $('article').innerHTML='<nav>'+icon('back','arrow-left','戻る','back')+(folder==='inbox'?icon('archive','archive','アーカイブ'):'')+icon('read',r.unread?'mail-open':'mail',r.unread?'既読にする':'未読にする')+star(r)+'<div class="grow"></div>'+icon('reply','reply','返信')+icon('forward','forward','転送')+'<i></i>'+icon('prev','chevron-left','前のメール')+icon('next','chevron-right','次のメール')+'</nav><div class="scroll"><div class="detail">'+toolsFor(r)+jobTools(r)+'<h2>'+esc(r.subject)+'</h2><div class="sender">'+avatar(r)+'<div class="grow"><b>'+esc(r.name)+'</b><div class="small cut">'+esc(r.addr)+'</div></div><time>'+date(r,true)+'</time></div>'+highlights(r)+'<div class="body">'+renderMail(r)+'</div>'+r.files.map((f,i)=>attachment(r,i)).join('')+'<div class="actions">'+btn('reply','reply','返信','primary outline')+btn('forward','forward','転送','outline')+'</div></div></div>'
 }
 const inboxPageSize=25
 let loadingInbox=false

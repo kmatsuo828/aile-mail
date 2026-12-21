@@ -67,3 +67,6 @@ aside>.primary{margin-bottom:20px}
 #found{max-height:47dvh;overflow:auto}
 dialog:has(#duplicate) textarea{min-height:180px;height:32dvh}
 aside button{flex-shrink:0}
+
+
+.detail .body .mailLink{color:var(--blue);text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere;cursor:pointer;pointer-events:auto}

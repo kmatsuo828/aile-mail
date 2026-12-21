@@ -1,3 +1,97 @@
+function extraNav(){return btn('desk','pin','今日の仕事')}
+const kinds={reply:'要返信',waiting:'回答待ち',done:'対応済み'}
+function caseData(r){return prefs().jobs?.['m'+r.id]||{}}
+function jobType(r){
+ const state=caseData(r).state
+ if(state)return state
+ const x=classify(r)
+ if(x.follow)return 'reply'
+ if(folder==='sent'||folder==='draft'||folder==='spam')return ''
+ if(!x.promo&&!r.sent&&/依頼|見積のお願い|ご回答|ください|でしょうか|いかが|までに|をお願い/.test(r.subject+' '+authored(r.body)))return 'candidate'
+ return ''
+}
+function jobTools(r){
+ if(folder==='draft'||folder==='spam')return ''
+ const j=caseData(r),k=jobType(r)
+ return '<div class="tools2">'+btn('caseEdit',null,esc((j.no?'#'+j.no+' ・ ':'')+(kinds[k]||'案件・対応状況')))+btn('related',null,'関連メール')+(btn('contact',null,'宛名・文体'))+'</div>'
+}
+function jobEdit(r){
+ const j=caseData(r)
+ modal('案件・対応状況','<p>'+esc(r.subject)+'</p><label>案件番号<input id="caseNo" inputmode="numeric" maxlength="12" value="'+esc(j.no)+'" placeholder="例　123"></label><div class="tools2">'+Object.entries({auto:'自動',...kinds}).map(([k,v])=>'<label><input type="radio" name="state" value="'+k+'" '+((j.state||'auto')===k?'checked':'')+'>'+v+'</label>').join('')+'</div><p class="small">この端末でメールに番号を付けます。社内の案件台帳には書き込みません。</p>'+btn('caseSave','check','保存','primary'))
+}
+function storeJob(r,state,no=caseData(r).no){
+ const jobs={...prefs().jobs,['m'+r.id]:{state,no}}
+ changePref({jobs})
+}
+function findMail(r,q){
+ const s=q.normalize('NFKC').toLowerCase().trim()
+ const dt=new Date(),week=new Date(dt.getFullYear(),dt.getMonth(),dt.getDate()-(dt.getDay()+6)%7)
+ if(/^#\d+$/.test(s))return caseData(r).no===s.slice(1)
+ if(s.includes('先週')&&!(r.date>=+week-604800000&&r.date<+week))return false
+ if(s.includes('未読')&&!r.unread||s.includes('添付')&&!r.files.length)return false
+ if(s.includes('回答待ち')&&jobType(r)!=='waiting')return false
+ const bag=[r.addr,r.name,r.subject,r.body,...r.files,caseData(r).no,classify(r).category].join(' ').normalize('NFKC').toLowerCase()
+ return s.replace(/先週|未読|添付(ファイル)?|回答待ち|のメール|を探して|を見せて|の回答は|[?？]/g,' ').split(/[\s、]+|の(?=納期|見積|注文|図面)/).filter(Boolean).every(t=>bag.includes(t))
+}
+function desk(tab='reply',query=''){
+ body.classList.remove('menu')
+ const tabs={reply:'要返信',waiting:'回答待ち',cases:'案件',files:'添付',all:'検索'}
+ modal('今日の仕事','<p class="small">'+folders[folder][1]+' ・ 読み込み済み '+rows.length+' 件</p><div class="tools2">'+Object.entries(tabs).map(([k,v])=>btn('tab:'+k,null,v,k===tab?'picked':'')).join('')+'<input id="findMail" type="search" placeholder="先週の納期、添付 図面、案件番号" value="'+esc(query)+'"><div id="found"></div>')
+ const render=()=>{
+ let out=''
+ rows.forEach((r,i)=>{
+ const k=jobType(r),j=caseData(r)
+ if(tab==='reply'&&!['reply','candidate'].includes(k)||tab==='waiting'&&k!=='waiting'||tab==='cases'&&!j.no||tab==='files'&&!r.files.length||!findMail(r,$('#findMail').value))return
+ const meta=[j.no?'#'+j.no:'',k==='candidate'?'返信候補':kinds[k],classify(r).category,r.name].filter(Boolean).join(' ・ ')
+ out+='<button class="choice" data-a="pick:'+i+'"><small>'+esc(meta)+'</small><b>'+esc(r.subject)+'</b>'+(tab==='files'?'<small>'+esc(r.files.join('、'))+'</small>':'')+'</button>'
+ })
+ $('#found').innerHTML=out||'<p class="small">該当するメールはありません。案件や回答待ちはメール詳細から登録できます。</p>'
+ }
+ $('#findMail').oninput=render;render()
+}
+function contactCard(r){
+ const c=prefs().contacts?.[vipKey(r)]||{}
+ modal('宛名・文体','<p>'+esc(r.addr)+'</p><label>宛名（敬称まで）<textarea id="salute" maxlength="120" placeholder="会社名と担当者名">'+esc(c.name)+'</textarea></label><div class="tools2">'+['標準','得意先','メーカー','商社','短い返信'].map(t=>'<label><input type="radio" name="tone" value="'+t+'" '+((c.tone||'標準')===t?'checked':'')+'>'+t+'</label>').join('')+'</div><p class="small">登録した宛名はこの端末の返信で使います。</p>'+btn('saveContact',null,'保存','primary'))
+}
+const snippets={ack:['承知','承知しました。'],thanks:['お礼','ご回答ありがとうございます。'],stock:['在庫','在庫状況を教えてください。'],due:['納期','納期をご確認いただけますでしょうか。'],quote:['見積','お見積りをお願いいたします。'],check:['確認','確認のうえ、改めてご連絡いたします。']}
+function prepareDraft(r){
+ const c=prefs().contacts?.[vipKey(r)]||{}
+ draft.tone=c.tone||'標準'
+ const greet=[c.name||(!account?r.name+' 様':''),c.tone==='短い返信'?'':'いつもお世話になっております。'].filter(Boolean).join('\n\n')
+ draft.prefix=greet?greet+'\n\n':''
+ draft.body=draft.prefix+(c.tone==='短い返信'?'':'\n\nよろしくお願いいたします。')+draft.body
+ draft.fixedTo=r.addr
+ draft.initial=draft.body
+}
+function assistantBar(){
+ if(!draft.fixedTo)return ''
+ const choices=({'メーカー':['quote','due','thanks'],'商社':['stock','due','quote'],'得意先':['check','ack','thanks'],'短い返信':['ack','thanks','stock']})[draft.tone]||['ack','stock','due','thanks','check','quote']
+ return '<div id="duplicate" role="status"></div><div class="tools2">'+choices.map(k=>btn('phrase:'+k,null,snippets[k][0])).join('')+'</div>'
+}
+function checkConversation(){
+ const item=draft
+ item.check=verifyReply({id:item.origin,threadId:item.link?.threadId,date:item.received})
+}
+async function verifyReply(r){
+ const target=draft,el=$('#duplicate')
+ if(!el)return
+ if(caseData(r).state==='done')el.textContent='対応済みです。重複返信にご注意ください。'
+ if(!account||!r.threadId)return el.textContent
+ try{
+ const d=await api('history',{threadId:r.threadId,date:r.date})
+ if(target===draft&&d.replied)el.textContent='この受信後に同じ会話で送信済みです。'
+ }catch{el.textContent='返信済みか確認できませんでした。'}
+ return el.textContent
+}
+function insertPhrase(id){
+ const el=$('textarea'),msg=snippets[id][1]
+ if(!msg)return
+ const pos=el.selectionStart
+ el.setRangeText((pos&&el.value[pos-1]!=='\n'?'\n':'')+msg,pos,el.selectionEnd,'end')
+ el.focus()
+}
+
+
 const $=q=>document.querySelector(q), body=document.body, dialog=$('dialog'), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const btn=(act,icon,label='',cls='',title=label)=>'<button type="button" data-a="'+act+'" class="'+cls+'" title="'+title+'" aria-label="'+title+'">'+(icons[icon]||'')+label+'</button>'
 const icon=(a,i,t,c='')=>btn(a,i,'','icon '+c,t)
@@ -33,7 +127,7 @@ async function api(op,extra={}){
 function theme(t){body.classList.toggle('dark',t==='dark');localStorage.theme=t;side()}
 function side(){
  let dark=body.classList.contains('dark')
- $('aside').innerHTML='<div class="brand"><img src="./logo.svg" alt="">Aile<span>Mail</span></div>'+btn('compose','square-pen','新規作成','primary')+'<small>メールボックス</small>'+Object.entries(folders).map(([k,[i,n]])=>btn('folder:'+k,i,n+(k==='draft'&&drafts.length?' <span class="count">'+drafts.length+'</span>':''),k===folder?'selected':'',n)).join('')+'<div class="grow"></div><hr>'+(standalone()?'':btn('install','smartphone','ホーム画面に追加'))+btn('prefs','sliders-horizontal','優先表示と署名')+btn('connect','settings','アカウント設定')+'<div class="switch">'+btn('white','sun','ホワイト',dark?'':'selected')+btn('dark','moon','ダーク',dark?'selected':'')+'</div><button class="account" data-a="connect"><span class="avatar" style="background:#3169f5;color:white">M</span><span class="grow cut"><b class="cut">'+esc(account||'サンプルアカウント')+'</b>'+(account?'Gmail 接続中':'Gmail に接続')+'</span>'+icons['chevron-right']+'</button>'
+ $('aside').innerHTML='<div class="brand"><img src="./logo.svg" alt="">Aile<span>Mail</span></div>'+btn('compose','square-pen','新規作成','primary')+'<small>メールボックス</small>'+Object.entries(folders).map(([k,[i,n]])=>btn('folder:'+k,i,n+(k==='draft'&&drafts.length?' <span class="count">'+drafts.length+'</span>':''),k===folder?'selected':'',n)).join('')+'<div class="grow"></div><hr>'+extraNav()+(standalone()?'':btn('install','smartphone','ホーム画面に追加'))+btn('prefs','sliders-horizontal','優先表示と署名')+btn('connect','settings','アカウント設定')+'<div class="switch">'+btn('white','sun','ホワイト',dark?'':'selected')+btn('dark','moon','ダーク',dark?'selected':'')+'</div><button class="account" data-a="connect"><span class="avatar" style="background:#3169f5;color:white">M</span><span class="grow cut"><b class="cut">'+esc(account||'サンプルアカウント')+'</b>'+(account?'Gmail 接続中':'Gmail に接続')+'</span>'+icons['chevron-right']+'</button>'
 }
 function frame(){
  side()
@@ -45,7 +139,7 @@ function star(r){return icon('star:'+r.id,'star',r.star?'スターを外す':'�
 function list(){
  let n=rows.filter(r=>r.unread).length
  $('#count').innerHTML=n?'<em>'+n+'</em>':''
- $('section').innerHTML=(folder==='inbox'?['すべて','未読','添付あり','重要','要対応']:['すべて','未読','添付あり']).map((t,i)=>btn('filter:'+i,null,t,i===filter?'on':'')).join('')
+ $('section').innerHTML=(folder==='inbox'?btn('desk',null,'今日の仕事'):'')+(folder==='inbox'?['すべて','未読','添付あり','重要','要対応']:['すべて','未読','添付あり']).map((t,i)=>btn('filter:'+i,null,t,i===filter?'on':'')).join('')
  let q=$('.search input').value.trim().toLowerCase()
  visible=arrange(rows).filter(r=>(!filter||[true,r.unread,r.files.length,r.priority?.ranked,r.priority?.follow][filter])&&(!q||[r.name,r.addr,r.subject,r.body,...r.files].join(' ').toLowerCase().includes(q)))
  const smart=folder==='inbox'&&prefs().smart
@@ -61,7 +155,7 @@ function list(){
 function detail(){
  let r=current
  if(!r){$('article').innerHTML='<div class="empty">メールを選択してください</div>';return}
- $('article').innerHTML='<nav>'+icon('back','arrow-left','戻る','back')+(folder==='inbox'?icon('archive','archive','アーカイブ'):'')+icon('read',r.unread?'mail-open':'mail',r.unread?'既読にする':'未読にする')+star(r)+'<div class="grow"></div>'+icon('reply','reply','返信')+icon('forward','forward','転送')+'<i></i>'+icon('prev','chevron-left','前のメール')+icon('next','chevron-right','次のメール')+'</nav><div class="scroll"><div class="detail">'+toolsFor(r)+'<h2>'+esc(r.subject)+'</h2><div class="sender">'+avatar(r)+'<div class="grow"><b>'+esc(r.name)+'</b><div class="small cut">'+esc(r.addr)+'</div></div><time>'+date(r,true)+'</time></div>'+highlights(r)+'<div class="body">'+esc(r.body)+'</div>'+r.files.map((f,i)=>attachment(r,i)).join('')+'<div class="actions">'+btn('reply','reply','返信','primary outline')+btn('forward','forward','転送','outline')+'</div></div></div>'
+ $('article').innerHTML='<nav>'+icon('back','arrow-left','戻る','back')+(folder==='inbox'?icon('archive','archive','アーカイブ'):'')+icon('read',r.unread?'mail-open':'mail',r.unread?'既読にする':'未読にする')+star(r)+'<div class="grow"></div>'+icon('reply','reply','返信')+icon('forward','forward','転送')+'<i></i>'+icon('prev','chevron-left','前のメール')+icon('next','chevron-right','次のメール')+'</nav><div class="scroll"><div class="detail">'+toolsFor(r)+jobTools(r)+'<h2>'+esc(r.subject)+'</h2><div class="sender">'+avatar(r)+'<div class="grow"><b>'+esc(r.name)+'</b><div class="small cut">'+esc(r.addr)+'</div></div><time>'+date(r,true)+'</time></div>'+highlights(r)+'<div class="body">'+esc(r.body)+'</div>'+r.files.map((f,i)=>attachment(r,i)).join('')+'<div class="actions">'+btn('reply','reply','返信','primary outline')+btn('forward','forward','転送','outline')+'</div></div></div>'
 }
 const inboxPageSize=25
 let loadingInbox=false
@@ -122,11 +216,20 @@ function connect(){
  modal('Google アカウント',desc+'<p class="small">受信・整理・送信に Gmail 権限を使います。メールと添付はこの端末と Google の間で通信します。再読み込みや認証期限切れの後は再接続が必要です。下書きはこのタブ内のみ保存されます。</p><div class="flex">'+btn('login','mail',account?'Google に再接続':'Google でログイン','primary')+(account?btn('logout','log-out','接続を解除'):'')+'</div>')
 }
 function compose(mode,r=current){
- draft=mode==='draft'?r:{id:String(Date.now()),name:'下書き',addr:mode==='reply'?r.addr:'',subject:mode==='reply'?'Re: '+r.subject:mode==='forward'?'Fwd: '+r.subject:'',body:signedBody(['reply','forward'].includes(mode)?'\n\n'+r.name+' <'+r.addr+'>\n'+r.body.split('\n').map(x=>'> '+x).join('\n'):''),files:[],parts:[],date:Date.now()}
- files=draft.parts.slice();edit();$('textarea').setSelectionRange(0,0)
+ draft=mode==='draft'?r:{id:String(Date.now()),name:'下書き',addr:mode==='reply'?r.addr:'',subject:mode==='reply'?'Re: '+r.subject.replace(/^(?:re\s*[:：]\s*)+/i,''):mode==='forward'?'Fwd: '+r.subject:'',body:signedBody(['reply','forward'].includes(mode)?'\n\n'+r.name+' <'+r.addr+'>\n'+r.body.split('\n').map(x=>'> '+x).join('\n'):''),files:[],parts:[],date:Date.now()}
+ if(mode==='reply'){
+  draft.origin=r.id
+  draft.link={threadId:r.threadId,messageId:r.messageId,subject:draft.subject,to:r.addr}
+  draft.received=r.date
+  prepareDraft(r)
+ }
+ files=draft.parts.slice();edit()
+ const pos=draft.prefix?.length||0
+ $('textarea').setSelectionRange(pos,pos)
+ if(draft.fixedTo)checkConversation()
 }
 function edit(){
- modal(account?'新規メッセージ':'新規メッセージ ・ サンプル','<input id="to" type="email" required placeholder="宛先" value="'+esc(draft.addr)+'"><input id="subject" placeholder="件名" value="'+esc(draft.subject)+'"><textarea placeholder="本文">'+esc(draft.body)+'</textarea><input hidden type="file" multiple id="upload"><div id="parts"></div><p class="small">転送時の添付は手動で追加してください。下書きはこのタブ内のみ保持します。</p><div class="flex">'+icon('attach','paperclip','ファイルを追加')+btn('save','file-pen','下書き保存')+'<div class="grow"></div>'+btn('review','send','送信確認','primary')+'</div>')
+ modal((draft.origin?'返信':'新規メッセージ')+(account?'':' ・ サンプル'),'<input id="to" type="email" required placeholder="宛先" value="'+esc(draft.addr)+'"><input id="subject" placeholder="件名" value="'+esc(draft.subject)+'">'+assistantBar()+'<textarea placeholder="本文">'+esc(draft.body)+'</textarea><input hidden type="file" multiple id="upload"><div id="parts"></div><p class="small">転送時の添付は手動で追加してください。下書きはこのタブ内のみ保持します。</p><div class="flex">'+icon('attach','paperclip','ファイルを追加')+btn('save','file-pen','下書き保存')+'<div class="grow"></div>'+btn('review','send','送信確認','primary')+'</div>')
  $('#upload').onchange=()=>{files.push(...$('#upload').files);parts()};parts()
 }
 function parts(){$('#parts').innerHTML=files.map((f,i)=>'<div class="flex"><span class="grow cut">'+esc(f.name)+'</span>'+icon('remove:'+i,'x','添付を外す')+'</div>').join('')}
@@ -136,6 +239,23 @@ async function act(a){
  let [op,id]=a.split(':'),r=rows.find(x=>x.id===id)||current
  if(op.startsWith('view'))return viewerAction(op)
  switch(op){
+ case 'desk':return desk()
+ case 'tab':return desk(id,$('#findMail').value)
+ case 'pick':dialog.close();return openRow(rows[Number(id)])
+ case 'caseEdit':return jobEdit(current)
+ case 'caseSave':{
+ const no=$('#caseNo').value.trim().normalize('NFKC')
+ if(no&&!/^\d{1,12}$/.test(no))return toast('案件番号は数字で入力してください')
+ const state=$('input[name=state]:checked').value
+ storeJob(current,state==='auto'?'':state,no)
+ dialog.close();detail();list();break}
+ case 'related':return desk('all',caseData(current).no?'#'+caseData(current).no:current.subject.replace(/^(?:(?:re|fw|fwd)\s*[:：]\s*)+/i,''))
+ case 'contact':return contactCard(current)
+ case 'saveContact':
+ changePref({contacts:{...prefs().contacts,[vipKey(current)]:{name:$('#salute').value.trim(),tone:$('input[name=tone]:checked').value}}})
+ dialog.close();break
+ case 'phrase':return insertPhrase(id)
+
  case 'prefs':body.classList.remove('menu');return settings()
  case 'sigSave':{
  const sig=$('#signature').value.trim()
@@ -188,15 +308,26 @@ async function act(a){
  case 'save':capture();drafts=[draft,...drafts.filter(x=>x.id!==draft.id)];dialog.close();side();if(folder==='draft')await load();toast('このタブに保存しました');break
  case 'review':
  if(!$('#to').reportValidity())return
+ const item=draft,editor=$('textarea')
+ const duplicate=item.check?await item.check:''
+ if(draft!==item||!dialog.open||editor!==$('textarea'))return
+ capture()
+ if(item.fixedTo&&item.initial===item.body)return toast('返信の用件を入力してください。')
+ const beforeQuote=item.body.split(/\n[^\n]+ <[^<>@\n]+@[^<>\n]+>\n>/)[0]
+ const sig=signature().trim()
+ const sigWarn=item.fixedTo&&(!sig||!beforeQuote.includes(sig))?'署名が見つかりません。「優先表示と署名」で設定を確認してください。':''
+ const notes=[duplicate,sigWarn].filter(Boolean).map(t=>'<div class="warning">'+esc(t)+'</div>').join('')
+ if(draft.fixedTo&&draft.fixedTo.toLowerCase()!==$('#to').value.trim().toLowerCase())return toast('返信先が変更されています。新規作成から宛先を確認してください。')
  capture()
  if(files.reduce((s,f)=>s+f.size,0)>10000000)return toast('添付は合計10MB以内です')
- modal('送信内容の確認',warning()+'<p>'+esc('差出人　'+(account||'サンプル')+'\n宛先　'+draft.addr+'\n件名　'+draft.subject+'\n添付　'+(draft.files.join('、')||'なし')+'\n\n'+draft.body)+'</p><div class="flex">'+btn('edit','arrow-left','編集に戻る')+btn('send','send',account?'送信する':'送信を試す（外部送信なし）','primary')+'</div>');break
- case 'edit':edit();break
+ modal('送信内容の確認',notes+warning()+'<p>'+esc('差出人　'+(account||'サンプル')+'\n宛先　'+draft.addr+'\n件名　'+draft.subject+'\n添付　'+(draft.files.join('、')||'なし')+'\n\n'+draft.body)+'</p><div class="flex">'+btn('edit','arrow-left','編集に戻る')+btn('send','send',account?'送信する':'送信を試す（外部送信なし）','primary')+'</div>');break
+ case 'edit':edit();if(draft.fixedTo)checkConversation();break
  case 'send':return queueSend()
  case 'cancelSend':return cancelSend()
  case 'deliver':
- if(account)await api('send',{to:draft.addr,subject:draft.subject,body:draft.body,files:await Promise.all(files.map(encode))})
+ if(account)await api('send',{link:draft.link,to:draft.addr,subject:draft.subject,body:draft.body,files:await Promise.all(files.map(encode))})
  else demo.unshift({...draft,sent:true,name:draft.addr})
+ if(draft.origin){try{const source={id:draft.origin};if(caseData(source).state!=='waiting')storeJob(source,'done')}catch{}}
  drafts=drafts.filter(x=>x.id!==draft.id);dialog.close();side();if(['sent','draft','all'].includes(folder))await load();toast(account?'送信しました':'サンプルの送信済みに追加しました');break
  }}
 document.addEventListener('click',async e=>{

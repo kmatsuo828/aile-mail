@@ -10,7 +10,7 @@ window.addEventListener('appinstalled',()=>{
  toast('Aile Mail をインストールしました')
  side()
 })
-if(isSecureContext&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>toast('インストール準備に失敗しました。再読み込みしてください'))
+if(isSecureContext&&'serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>toast('インストール準備に失敗しました。再読み込みしてください')))
 function standalone(){return navigator.standalone||matchMedia('(display-mode: standalone)').matches}
 function showInstall(){
  body.classList.remove('menu')

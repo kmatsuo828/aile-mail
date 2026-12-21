@@ -50,3 +50,21 @@ aside>.primary{margin-bottom:20px}
 #vzoom,#vpage{font-variant-numeric:tabular-nums;text-align:center;min-width:50px}
 @media(max-width:760px){dialog.viewer{margin:0;width:100vw;height:100dvh;border-radius:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}.viewer .vbar{padding:7px 9px;gap:3px}}
 @media(max-width:365px){.viewer button{padding:5px;min-width:35px}}
+
+.choice{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;width:100%;text-align:left;gap:5px;margin:9px 0;padding:14px 16px;border:1px solid var(--line);border-radius:14px;white-space:normal;height:auto;overflow-wrap:anywhere}
+.choice b,.choice small{max-width:100%;line-height:1.55}
+.choice b{font-size:15px}.choice small{font-size:13px;color:var(--sub)}
+.choice.chosen,.choice:hover,.tools2 button.picked{background:var(--active);color:var(--blue);border-color:var(--blue)}
+.tools2{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.tools2 button,.tools2 label{border-radius:9px;padding:8px 10px;font-size:13px;color:var(--blue);background:var(--side);display:inline-flex;align-items:center;gap:6px;min-height:35px}
+.tools2 input{width:auto}
+#salute{min-height:90px}
+#duplicate:not(:empty){padding:10px;margin-top:10px;color:var(--ink);background:var(--side);border-left:3px solid #e6a12b;font-size:13px}
+.lite .row .snippet,.lite .row .avatar{display:none}
+.lite .row{padding-block:10px;min-height:64px;height:auto}
+.lite .row .subject{margin-bottom:0}
+#findMail{width:100%;margin-bottom:8px}
+#found{max-height:47dvh;overflow:auto}
+dialog:has(#duplicate) textarea{min-height:180px;height:32dvh}
+aside button{flex-shrink:0}
+

@@ -236,7 +236,7 @@ function modal(title,content){
 }
 function connect(){
  const desc=account?'<p>'+esc(account)+'</p>':'<p>Google アカウントを選択して、Gmail に直接接続します。</p>'
- modal('Google アカウント',desc+'<p class="small">受信・整理・送信に Gmail 権限を使います。メールと添付はこの端末と Google の間で通信します。再読み込みや認証期限切れの後は再接続が必要です。下書きはこのタブ内のみ保存されます。</p><div class="flex">'+btn('login','mail',account?'Google に再接続':'Google でログイン','primary')+(account?btn('logout','log-out','接続を解除'):'')+'</div>')
+ modal('Google アカウント',desc+'<p class="small">受信・整理・送信に Gmail 権限を使います。メールと添付はこの端末と Google の間で通信します。再読み込みや認証期限切れの後は再接続が必要です。継続して使う場合は自動接続版をご利用ください。下書きはこのタブ内のみ保存されます。</p><div class="flex">'+btn('login','mail',account?'Google に再接続':'Google でログイン','primary')+(account?btn('logout','log-out','接続を解除'):'')+'</div>')
 }
 function compose(mode,r=current){
  draft=mode==='draft'?r:{id:String(Date.now()),name:'下書き',addr:mode==='reply'?r.addr:'',subject:mode==='reply'?'Re: '+r.subject.replace(/^(?:re\s*[:：]\s*)+/i,''):mode==='forward'?'Fwd: '+r.subject:'',body:signedBody(['reply','forward'].includes(mode)?'\n\n'+r.name+' <'+r.addr+'>\n'+r.body.split('\n').map(x=>'> '+x).join('\n'):''),files:[],parts:[],date:Date.now()}
@@ -253,6 +253,7 @@ function compose(mode,r=current){
 }
 function edit(){
  modal((draft.origin?'返信':'新規メッセージ')+(account?'':' ・ サンプル'),'<input id="to" type="email" required placeholder="宛先" value="'+esc(draft.addr)+'"><input id="subject" placeholder="件名" value="'+esc(draft.subject)+'">'+assistantBar()+'<textarea placeholder="本文">'+esc(draft.body)+'</textarea><input hidden type="file" multiple id="upload"><div id="parts"></div><p class="small">転送時の添付は手動で追加してください。下書きはこのタブ内のみ保持します。</p><div class="flex">'+icon('attach','paperclip','ファイルを追加')+btn('save','file-pen','下書き保存')+'<div class="grow"></div>'+btn('review','send','送信確認','primary')+'</div>')
+ $('textarea').value=draft.body
  $('#upload').onchange=()=>{files.push(...$('#upload').files);parts()};parts()
 }
 function parts(){$('#parts').innerHTML=files.map((f,i)=>'<div class="flex"><span class="grow cut">'+esc(f.name)+'</span>'+icon('remove:'+i,'x','添付を外す')+'</div>').join('')}
@@ -343,7 +344,7 @@ async function act(a){
  if(draft.fixedTo&&draft.fixedTo.toLowerCase()!==$('#to').value.trim().toLowerCase())return toast('返信先が変更されています。新規作成から宛先を確認してください。')
  capture()
  if(files.reduce((s,f)=>s+f.size,0)>10000000)return toast('添付は合計10MB以内です')
- modal('送信内容の確認',notes+warning()+'<p>'+esc('差出人　'+(account||'サンプル')+'\n宛先　'+draft.addr+'\n件名　'+draft.subject+'\n添付　'+(draft.files.join('、')||'なし')+'\n\n'+draft.body)+'</p><div class="flex">'+btn('edit','arrow-left','編集に戻る')+btn('send','send',account?'送信する':'送信を試す（外部送信なし）','primary')+'</div>');break
+ modal('送信内容の確認',notes+warning()+'<p>'+esc('差出人　'+(account||'サンプル')+'\n宛先　'+draft.addr+'\n件名　'+draft.subject+'\n添付　'+(draft.files.join('、')||'なし')+'\n\n'+draft.body)+'</p><div class="flex">'+btn('edit','arrow-left','編集に戻る')+btn('send','send',account?'今すぐ送信':'送信を試す（外部送信なし）','primary')+'</div>');break
  case 'edit':edit();if(draft.fixedTo)checkConversation();break
  case 'send':return queueSend()
  case 'cancelSend':return cancelSend()

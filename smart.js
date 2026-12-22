@@ -3,7 +3,7 @@ const demoSignature='サンプル署名'
 const prefKey=()=> 'aile-direct-prefs-v1:'+(account.toLowerCase()||'sample')
 function prefs(){const saved=JSON.parse(localStorage.getItem(prefKey())||'{}')||{};return {vip:[],later:[],...saved,smart:saved.inboxOrder==='priority'}}
 function changePref(change){localStorage.setItem(prefKey(),JSON.stringify({...prefs(),...change}))}
-function signature(){return prefs().signature??(account?profile.signature||'':demoSignature)}
+function signature(){return prefs().signature?.trim()||(account?profile.signature||account:demoSignature)}
 function signedBody(quote=''){
  const sig=signature().trim()
  return (sig?'\n\n'+sig:'')+quote
@@ -88,7 +88,7 @@ function settings(){
  modal('優先表示と署名','<p class="small">'+(account?'最近の送信先候補 '+Number(profile.contactCount||0)+' 件 ・ ':'サンプル表示中 ・ ')+'設定はこのブラウザとアカウントに保存します。</p>'+
  '<label><input type="checkbox" id="smart" '+(prefs().smart?'checked':'')+'> 重要なメールを上に表示（オフで新着順）</label>'+
  '<p class="small">要対応・VIP、見積や注文、直近25通で複数回送った相手、スター、Gmailの重要マークを参考にします。優先表示は送信元の本人確認ではありません。</p>'+
- '<b>自動署名</b><textarea id="signature" aria-label="自動署名">'+esc(signature())+'</textarea><p class="small">新規・返信・転送に挿入します。空欄で無効になります。</p>'+
+ '<b>自動署名</b><textarea id="signature" aria-label="自動署名">'+esc(signature())+'</textarea><p class="small">新規・返信・転送に挿入します。空欄の場合は標準署名を使います。</p>'+
  '<div class="flex">'+btn('sigDefault','refresh-cw','標準に戻す')+'<div class="grow"></div>'+btn('sigSave','check','保存','primary')+'</div>'+
  (prefs().vip.length?'<hr><b>VIP</b>'+prefs().vip.map((v,i)=>'<div class="flex"><span class="cut grow">'+esc(v)+'</span>'+icon('unvip:'+i,'x','VIP解除')+'</div>').join(''):''))
 }
@@ -100,23 +100,12 @@ function warning(){
  if(!files.length&&/添付|同封|別紙/.test(body))messages.push('添付について記載がありますが、ファイルがありません。')
  return messages.length?'<div class="warning">'+messages.join('<br>')+'</div>':''
 }
-function cancelSend(){
- clearInterval(pendingSend);pendingSend=null
- edit();toast('送信を取り消しました。外部には送信していません。')
+async function queueSend(){
+ if(pendingSend)return
+ pendingSend=true
+ modal('送信中','<p>送信結果を確認しています。</p>')
+ try{await act('deliver')}
+ catch(err){edit();toast(err.message+'　再送する前に送信済みをご確認ください。')}
+ finally{pendingSend=null}
 }
-function queueSend(){
- let seconds=10
- modal('送信待ち','<p>'+esc(draft.addr)+'<br>'+esc(draft.subject)+'</p><p><b id="seconds">10</b> 秒後に'+(account?'送信します。':'サンプルに反映します。')+'</p>'+btn('cancelSend','x','送信を取り消す','primary'))
- pendingSend=setInterval(async()=>{
-  if(document.hidden){cancelSend();return}
-  $('#seconds').textContent=--seconds
-  if(seconds>0)return
-  clearInterval(pendingSend);pendingSend=null;busy=true
-  modal('送信処理中','<p>結果を確認しています…</p>')
-  try{await act('deliver')}
-  catch(err){edit();toast(err.message)}
-  finally{busy=false}
- },1000)
-}
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&pendingSend)cancelSend()})
-window.addEventListener('pagehide',()=>{if(pendingSend)cancelSend()})
+function cancelSend(){if(pendingSend)toast('送信中です。')}
